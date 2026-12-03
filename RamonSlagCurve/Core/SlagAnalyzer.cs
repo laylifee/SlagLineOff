@@ -43,11 +43,12 @@ namespace RamonSlagCurve.Core
             res.DryMargin = p.DryMarginDb;
 
             // ---------- 1. 读取 ----------
-            int skipped;
-            string ioInfo;
-            double[] x = SignalIo.Load(path, p.AudioColumn, out skipped, out ioInfo);
-            res.BadCount = skipped;
-            sb.AppendLine("读取  " + ioInfo);
+            // 同时解析时间列：现场 txt 的第 1 列是秒级时间戳，点数与时间并不严格对应，
+            // 必须用它还原真实时间轴，否则时长会算错。
+            AudioData data = SignalIo.Load(path, p.AudioColumn, p.TimeColumn, p.Fs, p.MaxDurationSec);
+            double[] x = data.Samples;
+            res.BadCount = data.Skipped;
+            sb.AppendLine("读取  " + data.Info);
 
             if (x.Length < p.Fs)
                 throw new InvalidDataException(string.Format(CultureInfo.InvariantCulture,
@@ -62,12 +63,18 @@ namespace RamonSlagCurve.Core
             res.Hop = spec.Hop;
             res.Df = spec.Df;
 
-            double durMin = x.Length / p.Fs / 60.0;
+            double durMin = data.DurationSec / 60.0;
             res.DurationMin = durMin;
 
+            // 帧时间：优先用真实时间戳（段内按采样率偏移），没有时间列才退回 i*hop/fs
             int frames = spec.Frames;
             double[] tMin = new double[frames];
-            for (int i = 0; i < frames; i++) tMin[i] = spec.T[i] / 60.0;
+            for (int i = 0; i < frames; i++)
+            {
+                int center = i * spec.Hop + spec.Nwin / 2;
+                if (center > x.Length - 1) center = x.Length - 1;
+                tMin[i] = data.TimeAt(center) / 60.0;
+            }
             res.T = tMin;
 
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
@@ -77,7 +84,7 @@ namespace RamonSlagCurve.Core
             // ---------- 4. 频带 ----------
             double[][] bands;
             string bandSrc;
-            ResolveBands(spec, p, out bands, out bandSrc);
+            ResolveBands(spec, p, tMin, out bands, out bandSrc);
             res.Bands = bands;
             res.BandsSrc = bandSrc;
 
@@ -243,11 +250,12 @@ namespace RamonSlagCurve.Core
         }
 
         /// <summary>确定三段频带：自动找峰，失败回退手动。</summary>
-        private static void ResolveBands(Spectrogram spec, SlagParams p, out double[][] bands, out string src)
+        private static void ResolveBands(Spectrogram spec, SlagParams p, double[] tMin,
+                                         out double[][] bands, out string src)
         {
             if (p.UseAutoBands)
             {
-                bands = DetectBands(spec, p);
+                bands = DetectBands(spec, p, tMin);
                 if (bands != null && bands.Length >= 3)
                 {
                     src = "自动";
@@ -268,13 +276,12 @@ namespace RamonSlagCurve.Core
 
         /// <summary>
         /// 用加灰结束前的平均功率谱找三条最强谱线，各取 ±带宽/2。
+        /// tMin 用真实时间轴，避免时间戳跳跃时选错分析窗。
         /// 返回按频率升序的三段频带；不足三条返回 null。
         /// </summary>
-        private static double[][] DetectBands(Spectrogram spec, SlagParams p)
+        private static double[][] DetectBands(Spectrogram spec, SlagParams p, double[] tMin)
         {
             int frames = spec.Frames;
-            double[] tMin = new double[frames];
-            for (int i = 0; i < frames; i++) tMin[i] = spec.T[i] / 60.0;
 
             var sel = new List<int>();
             for (int i = 0; i < frames; i++)

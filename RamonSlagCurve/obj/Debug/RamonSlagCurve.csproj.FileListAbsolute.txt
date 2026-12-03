@@ -1,5 +1,0 @@
-D:\WorkBuddyFiles\spaces\2026_12_03_14-25-55\RamonSlagCurve\RamonSlagCurve\obj\Debug\RamonSlagCurve.csproj.CoreCompileInputs.cache
-D:\WorkBuddyFiles\spaces\2026_12_03_14-25-55\RamonSlagCurve\RamonSlagCurve\bin\Debug\RamonSlagCurve.exe
-D:\WorkBuddyFiles\spaces\2026_12_03_14-25-55\RamonSlagCurve\RamonSlagCurve\bin\Debug\RamonSlagCurve.pdb
-D:\WorkBuddyFiles\spaces\2026_12_03_14-25-55\RamonSlagCurve\RamonSlagCurve\obj\Debug\RamonSlagCurve.exe
-D:\WorkBuddyFiles\spaces\2026_12_03_14-25-55\RamonSlagCurve\RamonSlagCurve\obj\Debug\RamonSlagCurve.pdb

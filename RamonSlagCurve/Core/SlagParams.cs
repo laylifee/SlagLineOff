@@ -50,9 +50,20 @@ namespace RamonSlagCurve.Core
          Description("音频电压所在列，从 0 开始。py 中 COL=1 即第 2 列。文件只有 1 列时填 0。")]
         public int AudioColumn = 1;
 
+        [Category("1-输入"), ParamName("时间列 (0基, -1自动)"),
+         Description("第 1 列若是时间戳（秒）就填 0。默认 -1 = 自动探测（第 0 列单调不减且跨度合理时启用）；" +
+                     "-2 = 不用时间列，按 点数/采样率 推时长（丢点、时间戳卡死的文件会算错时长）。")]
+        public int TimeColumn = -1;
+
+        [Category("1-输入"), ParamName("最大时长 (s, 0不限)"),
+         Description("只保留从文件第一个样本起的前这么多秒，后面的直接丢弃。" +
+                     "0 = 不限制，仅靠时间戳判断（同一秒堆积超过 5 秒数据即截断）。" +
+                     "现场某炉实际 812 s，就填 812，采集尾部的堆积数据会被直接砍掉。")]
+        public double MaxDurationSec = 0.0;
+
         [Category("1-输入"), ParamName("数据目录"),
          Description("OrgData 目录，点『打开文件』时的初始位置。")]
-        public string DataDir = @"D:\RanmonSoft\binxinSN\RamonSound\bin\x86\Debug\Data\OrgData";
+        public string DataDir = @"C:\Users\liuoulin\Desktop\中天南通3\OrgData";
 
         // ==================== 2. 频带 ====================
 
