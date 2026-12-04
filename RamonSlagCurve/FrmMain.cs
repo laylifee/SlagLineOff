@@ -130,6 +130,11 @@ namespace RamonSlagCurve
             _btnPng.DisplayStyle = ToolStripItemDisplayStyle.Text;
             _btnPng.Click += BtnPng_Click;
 
+            ToolStripButton btnBench = new ToolStripButton("标定基准线");
+            btnBench.DisplayStyle = ToolStripItemDisplayStyle.Text;
+            btnBench.ToolTipText = "读 ResultData 最近 N 炉的喷溅标记，用音频重算并得出化渣基准线";
+            btnBench.Click += BtnBench_Click;
+
             ToolStripButton btnSaveCfg = new ToolStripButton("保存参数");
             btnSaveCfg.DisplayStyle = ToolStripItemDisplayStyle.Text;
             btnSaveCfg.Click += BtnSaveCfg_Click;
@@ -155,6 +160,8 @@ namespace RamonSlagCurve
             ts.Items.Add(new ToolStripSeparator());
             ts.Items.Add(_btnCsv);
             ts.Items.Add(_btnPng);
+            ts.Items.Add(new ToolStripSeparator());
+            ts.Items.Add(btnBench);
             ts.Items.Add(new ToolStripSeparator());
             ts.Items.Add(btnSaveCfg);
             ts.Items.Add(btnLoadCfg);
@@ -258,7 +265,7 @@ namespace RamonSlagCurve
             }
 
             string path = _files[_index];
-            SlagParams snap = _params.Clone();
+            SlagParams snap = _params.Clone();     // 标定值 RefOverride 在参数里，跟着一起过去
 
             SetBusy(true, "正在计算：" + Path.GetFileName(path) + " …");
 
@@ -295,6 +302,67 @@ namespace RamonSlagCurve
                 AppendLog(ex.ToString());
                 _status.Text = "计算失败：" + ex.Message;
                 MessageBox.Show(this, ex.Message, "计算失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                SetBusy(false, null);
+            }
+        }
+
+        /// <summary>
+        /// 标定化渣基准线：读 ResultData 最近 N 炉的喷溅标记，用音频重算 R′ 后取均值 × CRef。
+        /// 结果写回参数「标定值」，>0 时计算直接用它。
+        /// </summary>
+        private async void BtnBench_Click(object sender, EventArgs e)
+        {
+            if (_busy) return;
+
+            List<string> errs = _editor.ApplyTo(_params);
+            if (errs.Count > 0)
+            {
+                MessageBox.Show(this, string.Join("\r\n", errs.ToArray()), "参数有误",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            SlagParams snap = _params.Clone();
+            SetBusy(true, "正在标定基准线（要读最近 " + snap.HeatCount + " 炉音频，约 1 分钟）…");
+
+            try
+            {
+                double bench = 0.0;
+                string logText = null;
+
+                await Task.Run(delegate
+                {
+                    bench = SlagAnalyzer.Calibrate(snap, out logText);
+                });
+
+                _log.Clear();
+                AppendLog("========== 化渣基准线标定 ==========");
+                AppendLog(logText);
+
+                if (bench <= 0)
+                {
+                    _status.Text = "标定失败";
+                    MessageBox.Show(this, logText, "标定失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                _params.RefOverride = bench;
+                _editor.RefreshValues(_params);
+
+                _status.Text = string.Format(CultureInfo.InvariantCulture,
+                    "标定完成：基准线 {0:0.00} dB，已写入『标定值』，点『重新计算 (F5)』生效", bench);
+                AppendLog(string.Format(CultureInfo.InvariantCulture,
+                    "已把 {0:0.00} 写入参数『标定值 (dB, 0自动)』，点『重新计算』生效。", bench));
+            }
+            catch (Exception ex)
+            {
+                _status.Text = "标定失败：" + ex.Message;
+                _log.Clear();
+                AppendLog("标定失败：" + ex.Message);
+                MessageBox.Show(this, ex.Message, "标定失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {

@@ -178,6 +178,15 @@ namespace RamonSlagCurve.Core
                 "喷溅线 = {0:0.00} dB，化渣基准 = {1:0.00} dB（c = {2:0.###}）",
                 spray, res.Ref, p.CRef));
 
+            // 历史标定：标定值直接覆盖基准线，其余逻辑不变
+            if (p.RefOverride > 0)
+            {
+                res.Ref = p.RefOverride;
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "化渣基准被『标定值』覆盖为 {0:0.00} dB（本炉自标定为 {1:0.00} dB）",
+                    res.Ref, spray + 10.0 * Math.Log10(p.CRef > 0 ? p.CRef : 0.75)));
+            }
+
             // ---------- 12. 统计 ----------
             int judgeFrames = 0, belowFrames = 0, segs = 0, segFrames = 0;
             int run = 0;
@@ -448,6 +457,236 @@ namespace RamonSlagCurve.Core
                 }
             }
             return dry;
+        }
+
+        /// <summary>
+        /// 用 ResultData 最近 N 炉的喷溅标记标定化渣基准线。
+        ///
+        /// 计算方式和 CalcSpray 一致（渣厚 R′ 的均值），区别只有两点：
+        ///   1. 参与统计的帧由「是否喷溅」的等级标记挑，不看 90 分位；
+        ///   2. 跨多炉汇总后再取均值。
+        /// 基准线 = R′ 均值 × CRef。失败返回 0。
+        /// </summary>
+        public static double Calibrate(SlagParams p, out string logText)
+        {
+            var sb = new StringBuilder();
+
+            // 等级集合：0正常 1活跃 2预喷 3溢渣 4小喷 5大喷
+            var levels = new List<int>();
+            if (!string.IsNullOrEmpty(p.SprayValues))
+            {
+                string[] parts = p.SprayValues.Split(',', ';', ' ', '，');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    int v;
+                    if (int.TryParse(parts[i].Trim(), NumberStyles.Integer,
+                            CultureInfo.InvariantCulture, out v) && !levels.Contains(v))
+                        levels.Add(v);
+                }
+            }
+            if (levels.Count == 0) { logText = "『算喷溅的等级』没填有效数字，例如 2,4,5。"; return 0; }
+
+            if (string.IsNullOrEmpty(p.ResultDir) || !Directory.Exists(p.ResultDir))
+            { logText = "ResultData 目录不存在：" + p.ResultDir; return 0; }
+            if (string.IsNullOrEmpty(p.DataDir) || !Directory.Exists(p.DataDir))
+            { logText = "OrgData 目录不存在：" + p.DataDir; return 0; }
+
+            // 最近 N 炉：文件名里带日期，按字典序降序即时间降序
+            var files = new List<string>(Directory.GetFiles(p.ResultDir, "*.xls"));
+            files.Sort(delegate(string a, string b) { return string.CompareOrdinal(b, a); });
+            int take = p.HeatCount > 0 ? p.HeatCount : 10;
+            if (files.Count > take) files.RemoveRange(take, files.Count - take);
+
+            sb.Append("标定等级：");
+            for (int i = 0; i < levels.Count; i++)
+            {
+                if (i > 0) sb.Append(",");
+                sb.Append(levels[i].ToString(CultureInfo.InvariantCulture));
+            }
+            sb.AppendLine("（0正常 1活跃 2预喷 3溢渣 4小喷 5大喷）");
+            sb.AppendLine("扫描 " + files.Count + " 炉：" + p.ResultDir);
+            sb.AppendLine();
+
+            double sumR = 0.0;
+            int cnt = 0;
+            int heats = 0;
+            double tEnd = p.TBlowMin > 0 ? p.TBlowMin : 12.0;
+
+            for (int q = 0; q < files.Count; q++)
+            {
+                string rf = files[q];
+                string name = Path.GetFileName(rf);
+
+                string heatNo = name;
+                int us = name.IndexOf('_');
+                if (us > 0) heatNo = name.Substring(0, us);
+
+                // 找 OrgData 里同炉次音频
+                string audio = null;
+                string[] cand = Directory.GetFiles(p.DataDir, heatNo + "*.txt");
+                if (cand.Length > 0)
+                {
+                    Array.Sort(cand);
+                    audio = cand[cand.Length - 1];
+                }
+                if (audio == null)
+                {
+                    sb.AppendLine("  ✗ " + heatNo + "：OrgData 里没有同名音频");
+                    continue;
+                }
+
+                // 读结果表的喷溅等级列
+                double[] ft;
+                int[] fl;
+                if (!ReadSprayColumn(rf, p.SprayColumnName, out ft, out fl))
+                {
+                    sb.AppendLine("  ✗ " + heatNo + "：读不到列『" + p.SprayColumnName + "』");
+                    continue;
+                }
+
+                // 用音频重算 R′
+                SlagResult r;
+                try
+                {
+                    string dummy;
+                    r = Analyze(audio, p, out dummy);
+                }
+                catch (Exception ex)
+                {
+                    sb.AppendLine("  ✗ " + heatNo + "：" + ex.Message);
+                    continue;
+                }
+
+                // 在 [BenchFromMin, 吹炼结束) 里挑命中喷溅等级的帧
+                double s = 0.0;
+                int c = 0;
+                for (int i = 0; i < r.Frames; i++)
+                {
+                    double tm = r.T[i];
+                    if (tm < p.BenchFromMin || tm >= tEnd) continue;
+
+                    // 该帧时刻对应的等级（二分找最近的一行）
+                    double sec = tm * 60.0;
+                    int flag;
+                    int n = ft.Length;
+                    if (sec <= ft[0]) flag = fl[0];
+                    else if (sec >= ft[n - 1]) flag = fl[n - 1];
+                    else
+                    {
+                        int lo = 0, hi = n - 1;
+                        while (hi - lo > 1)
+                        {
+                            int mid = (lo + hi) >> 1;
+                            if (ft[mid] <= sec) lo = mid; else hi = mid;
+                        }
+                        flag = (sec - ft[lo] <= ft[hi] - sec) ? fl[lo] : fl[hi];
+                    }
+
+                    if (!levels.Contains(flag)) continue;
+                    s += r.RPrime[i];
+                    c++;
+                }
+
+                if (c == 0)
+                {
+                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                        "  ✗ {0}：窗口 [{1:0.##}, {2:0.##}) min 内没有命中等级", heatNo, p.BenchFromMin, tEnd));
+                    continue;
+                }
+
+                heats++;
+                sumR += s;
+                cnt += c;
+                sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                    "  ✓ {0}  {1,5} 帧  R′均值 {2,7:0.00} dB", heatNo, c, s / c));
+            }
+
+            if (cnt == 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("没有任何炉次命中喷溅等级，标定失败。");
+                logText = sb.ToString();
+                return 0;
+            }
+
+            double mean = sumR / cnt;
+            double cRef = p.CRef > 0 ? p.CRef : 0.75;
+            double bench = mean * cRef;
+
+            sb.AppendLine();
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "汇总：{0} 炉 / {1} 帧，渣厚 R′ 均值 {2:0.000} dB", heats, cnt, mean));
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                "化渣基准线 = {0:0.000} × {1:0.###} = {2:0.000} dB", mean, cRef, bench));
+
+            logText = sb.ToString();
+            return bench;
+        }
+
+        /// <summary>
+        /// 读 ResultData 结果表里的喷溅等级列 + 时间列（UTF-16 制表符文本）。
+        /// times 为相对第一行的秒数，flags 为等级值。
+        /// </summary>
+        private static bool ReadSprayColumn(string path, string colName, out double[] times, out int[] flags)
+        {
+            times = null;
+            flags = null;
+
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.Unicode);
+            }
+            catch
+            {
+                return false;
+            }
+            if (lines.Length < 2) return false;
+
+            string[] hdr = lines[0].Split('\t');
+            int fc = -1, tc = -1;
+            for (int i = 0; i < hdr.Length; i++)
+            {
+                string h = hdr[i].Trim();
+                if (fc < 0 && !string.IsNullOrEmpty(colName) && h.Contains(colName)) fc = i;
+                if (tc < 0 && h == "时间") tc = i;
+            }
+            if (fc < 0) return false;
+
+            var ts = new List<double>();
+            var fs = new List<int>();
+            DateTime t0 = DateTime.MinValue;
+
+            for (int r = 1; r < lines.Length; r++)
+            {
+                string ln = lines[r];
+                if (ln.Length == 0) continue;
+
+                string[] c = ln.Split('\t');
+                if (fc >= c.Length) continue;
+
+                int f;
+                if (!int.TryParse(c[fc].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out f)) continue;
+
+                double rel = ts.Count;                  // 没有时间列时按 1 秒/行 兜底
+                if (tc >= 0 && tc < c.Length)
+                {
+                    DateTime t;
+                    if (DateTime.TryParseExact(c[tc].Trim(), "yyyy-MM-dd HH:mm:ss:fff",
+                            CultureInfo.InvariantCulture, DateTimeStyles.None, out t))
+                    {
+                        if (t0 == DateTime.MinValue) t0 = t;
+                        rel = (t - t0).TotalSeconds;
+                    }
+                }
+                ts.Add(rel);
+                fs.Add(f);
+            }
+
+            if (ts.Count == 0) return false;
+            times = ts.ToArray();
+            flags = fs.ToArray();
+            return true;
         }
 
         /// <summary>喷溅线：渣厚曲线强活跃段（SprayActivePct 分位以上）的功率比。</summary>

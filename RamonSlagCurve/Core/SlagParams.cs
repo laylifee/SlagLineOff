@@ -223,6 +223,34 @@ namespace RamonSlagCurve.Core
          Description("是否画化渣基准线与喷溅线。")]
         public bool ShowRefLine = true;
 
+        // ==================== 7. 基准线标定 ====================
+
+        [Category("7-基准线"), ParamName("标定值 (dB, 0自动)"),
+         Description("点工具栏『标定基准线』后写回这里；>0 时化渣基准线直接用这个值，" +
+                     "=0 时用本炉自标定（喷溅线 + 10lg(c)）。")]
+        public double RefOverride = 0.0;
+
+        [Category("7-基准线"), ParamName("ResultData 目录"),
+         Description("RamonSound 的 ResultData 目录，里面是按炉次存的 .xls 结果表（UTF-16 制表符文本）。")]
+        public string ResultDir = @"D:\RanmonSoft\binxinSN\RamonSound\bin\x86\Debug\Data\ResultData";
+
+        [Category("7-基准线"), ParamName("最近炉数"),
+         Description("取最近多少炉参与标定。每炉要读一次音频重算，10 炉约 1 分钟。")]
+        public int HeatCount = 10;
+
+        [Category("7-基准线"), ParamName("喷溅列名"),
+         Description("结果表里标记喷溅等级的列名，按表头文字匹配（表头含该字样即命中），默认『是否喷溅』。")]
+        public string SprayColumnName = "是否喷溅";
+
+        [Category("7-基准线"), ParamName("算喷溅的等级"),
+         Description("哪些等级算喷溅，逗号分隔。0正常 1活跃 2预喷 3溢渣 4小喷 5大喷；" +
+                     "各厂不同，可能只填 1，也可能填 2,4,5。")]
+        public string SprayValues = "2,4,5";
+
+        [Category("7-基准线"), ParamName("统计起点 (min)"),
+         Description("只用该时刻起、到吹炼结束（吹炼时长）之间的帧参与统计。")]
+        public double BenchFromMin = 4.0;
+
         // ==================== 辅助 ====================
 
         /// <summary>浅拷贝，用于把界面参数交给后台线程，避免计算时又被界面改。</summary>
