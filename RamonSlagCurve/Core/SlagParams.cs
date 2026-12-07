@@ -131,8 +131,9 @@ namespace RamonSlagCurve.Core
         public double DryRatio = 0.75;
 
         [Category("3-工艺"), ParamName("料种名"),
-         Description("加料记录里算『加灰』的料种名，按文字包含匹配。记录里写 8石灰，这里填 石灰 即命中" +
-                     "（白云石、烧结矿不会被命中）。")]
+         Description("算『加灰』的料种名，按名称**精确匹配**。优先读结果表的料种列（2石灰 / 8石灰 这类表头），" +
+                     "去掉前导序号后必须完全等于该名字，所以 9石灰石 不会被当成石灰；" +
+                     "老格式表没有料种列时才读末尾加料文本，同样精确匹配。")]
         public string LimeTag = "石灰";
 
         [Category("3-工艺"), ParamName("L0 窗口起点 (s)"),
