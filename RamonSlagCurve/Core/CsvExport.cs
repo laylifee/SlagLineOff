@@ -37,7 +37,11 @@ namespace RamonSlagCurve.Core
                 sb.Append(',');
                 sb.AppendFormat(CultureInfo.InvariantCulture, "{0:0.000}", r.RPrimeSmooth[i]);
                 sb.Append(',');
-                sb.AppendFormat(CultureInfo.InvariantCulture, "{0:0.000}", r.DryLine[i]);
+                // 返干线可能不画（找不到石灰），空着
+                if (r.DryLine != null && i < r.DryLine.Length)
+                    sb.AppendFormat(CultureInfo.InvariantCulture, "{0:0.000}", r.DryLine[i]);
+                else
+                    sb.Append("");
                 sb.Append(',');
                 sb.AppendFormat(CultureInfo.InvariantCulture, "{0:0.000}", r.Ref);
                 sb.Append(',');

@@ -45,9 +45,9 @@ namespace RamonSlagCurve.Core
         public double Spray;
         /// <summary>化渣基准线（dB）。</summary>
         public double Ref;
-        /// <summary>返干线余量。</summary>
-        public double DryMargin;
-        /// <summary>返干线逐帧值（阶梯）。</summary>
+        /// <summary>返干线基准（最后一次加石灰那一刻的 R′）。NaN 表示没算出来。</summary>
+        public double DryBase = double.NaN;
+        /// <summary>返干线逐帧值（阶梯）。null 表示不画。</summary>
         public double[] DryLine;
 
         /// <summary>采样总时长（min）。</summary>

@@ -277,9 +277,19 @@ namespace RamonSlagCurve.UI
                 }
             }
 
-            double dryTop = res.L0 - res.DryMargin + res.Delta;
-            lo = Math.Min(lo, Math.Min(res.L0, Math.Min(res.Ref, res.Spray)));
-            hi = Math.Max(hi, Math.Max(dryTop, Math.Max(res.Ref, res.Spray)));
+            // 返干线（可能不画）：把它的上下沿也纳入 Y 轴范围
+            if (res.DryLine != null)
+            {
+                for (int i = 0; i < res.DryLine.Length; i++)
+                {
+                    double v = res.DryLine[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    if (v < lo) lo = v;
+                    if (v > hi) hi = v;
+                }
+            }
+            lo = Math.Min(lo, Math.Min(res.Ref, res.Spray));
+            hi = Math.Max(hi, Math.Max(res.Ref, res.Spray));
 
             if (lo > hi) { lo = -1; hi = 1; }
 
@@ -418,7 +428,8 @@ namespace RamonSlagCurve.UI
             var styles = new List<DashStyle>();
 
             items.Add("渣厚 R′"); colors.Add(ColThick); styles.Add(DashStyle.Solid);
-            if (par.ShowDryLine) { items.Add("返干线"); colors.Add(ColDry); styles.Add(DashStyle.Solid); }
+            if (par.ShowDryLine && res.DryLine != null && res.DryLine.Length > 0)
+            { items.Add("返干线"); colors.Add(ColDry); styles.Add(DashStyle.Solid); }
             if (par.ShowRefLine)
             {
                 items.Add("化渣基准"); colors.Add(ColRef); styles.Add(DashStyle.Dash);

@@ -117,9 +117,23 @@ namespace RamonSlagCurve.Core
          Description("加灰结束时刻，同时是找谱线窗口的终点，对应 py 的 T_LIME_END_MIN。")]
         public double TLimeEndMin = 2.0;
 
+        [Category("3-工艺"), ParamName("返干加灰时刻 (min)"),
+         Description("在这个时刻之前找最后一次加石灰的加料记录，用那一刻的渣厚 R′ 当返干线基准。" +
+                     "区间内找不到石灰就不画返干线。默认 2。")]
+        public double DryLimeMin = 2.0;
+
         [Category("3-工艺"), ParamName("返干台阶时刻 (min)"),
-         Description("返干线抬台阶的起始时刻，对应 py 的 T_DRY_STEP_MIN。")]
+         Description("该时刻起返干线乘『返干系数』。默认 4，对应 py 的 T_DRY_STEP_MIN。")]
         public double TDryStepMin = 4.0;
+
+        [Category("3-工艺"), ParamName("返干系数"),
+         Description("返干线 = 基准 R′ × 该系数，从『返干台阶时刻』起生效。默认 0.75。")]
+        public double DryRatio = 0.75;
+
+        [Category("3-工艺"), ParamName("料种名"),
+         Description("加料记录里算『加灰』的料种名，按文字包含匹配。记录里写 8石灰，这里填 石灰 即命中" +
+                     "（白云石、烧结矿不会被命中）。")]
+        public string LimeTag = "石灰";
 
         [Category("3-工艺"), ParamName("L0 窗口起点 (s)"),
          Description("L0 取值窗口相对加灰结束的起偏移（秒），对应 py 的 L0_A_SEC。")]
@@ -156,10 +170,6 @@ namespace RamonSlagCurve.Core
         [Category("3-工艺"), ParamName("Δ 下限 (dB)"),
          Description("Δ 不小于该值，对应 py 的 DELTA_MIN_DB。")]
         public double DeltaMinDb = 0.2;
-
-        [Category("3-工艺"), ParamName("返干线余量 (dB)"),
-         Description("返干线整体下移量，对应 py 的 DRY_MARGIN_DB。")]
-        public double DryMarginDb = 0.0;
 
         [Category("3-工艺"), ParamName("判定起点 (min)"),
          Description("低于返干线的统计从这个时刻开始，对应 py 的 JUDGE_FROM_MIN。")]
